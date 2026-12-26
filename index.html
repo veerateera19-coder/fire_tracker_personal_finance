@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FIRE Tracker for salaried people</title>
+<meta name="claude:search" content="A FIRE (financial independence, retire early) calculator and money health check for salaried people, in rupees. Enter salary, expenses, savings and investments to see your FIRE number, progress, and years to reach it.">
+<style>
+:root{color-scheme:light;--bg:#f4f6f3;--card:#fff;--ink:#17231d;--mute:#5d6b63;--line:#dbe2dc;--acc:#0f7a55;--warn:#a85b00;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101613;--card:#19221d;--ink:#e8efea;--mute:#9baba1;--line:#2d3932;--acc:#4cc795;--warn:#f0a95a}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101613;--card:#19221d;--ink:#e8efea;--mute:#9baba1;--line:#2d3932;--acc:#4cc795;--warn:#f0a95a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:16px;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+header{grid-column:1/-1}
+h1{margin:0;font-size:1.5rem}h2{margin:0 0 10px;font-size:1rem}
+p{margin:4px 0;color:var(--mute)}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.in{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{font-size:.8rem;color:var(--mute);display:flex;flex-direction:column;justify-content:flex-end;gap:3px}
+input{width:100%;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+button{width:100%;font:inherit;font-weight:700;padding:11px;border:0;border-radius:8px;background:var(--acc);color:var(--card)}
+[hidden]{display:none}
+input[type=range]{padding:0;accent-color:var(--acc)}
+.big{font-size:2.2rem;font-weight:700;color:var(--acc)}
+progress{width:100%;height:14px;accent-color:var(--acc)}
+.row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.row b{text-align:right}.bad{color:var(--warn)}
+</style>
+</head>
+<body>
+<main>
+<header><h1>FIRE Tracker</h1><p>Where your money stands today, and when your salary becomes optional. Change the sample numbers to yours.</p></header>
+<section><h2>Your numbers (₹)</h2><div class="in" id="in"></div>
+<p>Your numbers are saved only in this browser. Amounts are in today’s rupees.</p></section>
+<section aria-live="polite"><h2>Your FIRE number</h2>
+<div class="big" id="fire"></div>
+<progress id="bar" max="100" aria-label="Progress to FIRE"></progress>
+<div id="out"></div></section>
+<section><h2>Money health check</h2><div id="health"></div></section>
+<section><h2>What if you invest more each month?</h2>
+<input type="range" id="extra" min="0" max="100000" step="1000" value="10000" aria-label="Extra monthly investment">
+<p id="what"></p>
+<p>Estimates only, not financial advice. Returns are not guaranteed, and taxes and salary growth are ignored.</p></section>
+<section><h2>Get your PDF report</h2>
+<label>Email address<input id="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+<p><label style="flex-direction:row;justify-content:flex-start;gap:8px"><input id="ok" type="checkbox" style="width:auto">Email me about paid plans and offers (optional)</label></p>
+<button id="pdf">Download report</button><p id="msg" role="status"></p></section>
+<section id="offers" hidden><h2>Want help reaching FIRE sooner?</h2>
+<div class="row"><span>Detailed FIRE plan with goals and salary growth</span><b>Coming soon</b></div>
+<div class="row"><span>Monthly progress tracker with reminders</span><b>Coming soon</b></div>
+<div class="row"><span>Money basics course for salaried people</span><b>Coming soon</b></div></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const F=[['age','Your age',28],['target','Target FIRE age',45],['salary','Monthly take-home',100000],['exp','Monthly expenses',50000],['emi','Monthly EMIs',10000],['sip','Monthly investment',30000],['inv','Current investments',800000],['cash','Emergency cash',150000],['ret','Expected return % a year',11],['inf','Inflation % a year',6],['swr','Withdrawal rate % a year',3.5]];
+const $=id=>document.getElementById(id);
+let saved={};try{saved=JSON.parse(localStorage.getItem('fire'))||{}}catch(e){}
+$('in').innerHTML=F.map(([k,l,d])=>`<label>${l}<input id="${k}" type="number" min="0" step="any" inputmode="decimal" value="${Number.isFinite(saved[k])?saved[k]:d}"></label>`).join('');
+const money=n=>n>=1e7?'₹'+(n/1e7).toFixed(2)+' Cr':n>=1e5?'₹'+(n/1e5).toFixed(2)+' L':'₹'+Math.round(n).toLocaleString('en-IN');
+const months=(have,add,goal,r)=>{for(let m=0;m<=960;m++){if(have>=goal)return m;have=have*(1+r)+add}return null};
+const when=(m,age)=>m===null?'Not within 80 years':`${(m/12).toFixed(1)} years (age ${Math.round(age+m/12)})`;
+const row=(a,b,bad)=>`<div class="row"><span>${a}</span><b class="${bad?'bad':''}">${b}</b></div>`;
+function calc(){
+const v={};F.forEach(([k])=>v[k]=Math.max(0,parseFloat($(k).value)||0));
+try{localStorage.setItem('fire',JSON.stringify(v))}catch(e){}
+if(!v.exp||!v.swr){$('fire').textContent='—';$('bar').value=0;$('out').innerHTML='<p>Enter monthly expenses and a withdrawal rate above zero.</p>';$('health').innerHTML=$('what').textContent='';return}
+const goal=v.exp*12/(v.swr/100),r=Math.pow((1+v.ret/100)/(1+v.inf/100),1/12)-1;
+const m=months(v.inv,v.sip,goal,r),n=Math.round((v.target-v.age)*12);
+let need='Set a target age above your age';
+if(n>0){const g=Math.pow(1+r,n),gap=goal-v.inv*g;need=money(Math.max(0,r?gap*r/(g-1):gap/n))+' / month'}
+const pct=Math.min(100,v.inv/goal*100);
+$('fire').textContent=money(goal);$('bar').value=pct;
+$('out').innerHTML=row('Progress so far',pct.toFixed(1)+'%')+row('You reach FIRE in',when(m,v.age),m===null||m>n)+row(`Needed to retire at ${v.target}`,need);
+const left=v.salary-v.exp-v.emi-v.sip,rate=v.salary?v.sip/v.salary*100:0,emi=v.salary?v.emi/v.salary*100:0,cover=v.cash/(v.exp+v.emi);
+$('health').innerHTML=row('Left after expenses, EMIs, investing',(left<0?'Short by ':'')+money(Math.abs(left)),left<0)+row('Investment rate (aim 30%+)',rate.toFixed(0)+'%',rate<30)+row('EMI share of pay (keep under 40%)',emi.toFixed(0)+'%',emi>40)+row('Emergency fund (aim 6 months)',cover.toFixed(1)+' months',cover<6);
+const x=+$('extra').value,m2=months(v.inv,v.sip+x,goal,r);
+$('what').textContent=`Add ${money(x)} a month: FIRE in ${when(m2,v.age)}`+(m!==null&&m2!==null?`, ${((m-m2)/12).toFixed(1)} years sooner.`:'.');
+}
+const FORM_URL=''; // paste your Formspree link here to collect emails
+$('pdf').onclick=()=>{
+const say=t=>$('msg').textContent=t,e=$('email');
+if(!e.value||!e.checkValidity())return say('Enter a valid email address.');
+if($('fire').textContent==='—')return say('Enter your expenses and withdrawal rate first.');
+if(!window.jspdf)return say('The PDF tool did not load. Check your connection and reload.');
+if(FORM_URL)fetch(FORM_URL,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({email:e.value,offers:$('ok').checked})}).catch(()=>{});
+const d=new window.jspdf.jsPDF();let y=18;
+const add=(t,size=11)=>{d.setFontSize(size);d.splitTextToSize(t.replace(/₹/g,'Rs ').replace(/’/g,"'"),180).forEach(l=>{if(y>280){d.addPage();y=18}d.text(l,15,y);y+=size/2+1})};
+const rows=id=>$(id).querySelectorAll('.row').forEach(r=>add(r.firstChild.textContent+': '+r.lastChild.textContent));
+add('Your FIRE Report',18);add('Date: '+new Date().toLocaleDateString('en-IN'));y+=4;
+add('FIRE number: '+$('fire').textContent,14);rows('out');y+=4;
+add('Money health check',14);rows('health');y+=4;
+add('Your inputs',14);F.forEach(([k,l])=>add(l+': '+$(k).value));y+=4;
+add($('what').textContent);add('Estimates only, not financial advice. Returns are not guaranteed.',9);
+d.save('fire-report.pdf');$('offers').hidden=false;say('Your report is downloading.');
+};
+document.addEventListener('input',calc);calc();
+</script>
+</body>
+</html>
